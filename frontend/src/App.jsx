@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard,
@@ -34,8 +33,12 @@ import {
   createApplication,
   updateApplication,
   deleteApplication,
+  uploadDocument,
+  updateDocument,
+  deleteDocument,
 } from "./services/api";
 
+// Navigation
 const navigation = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "My Applications", icon: FileText },
@@ -62,6 +65,7 @@ const emptyForm = {
   citizenship_basis: "birth",
 };
 
+// Helpers
 function formatDate(dateString) {
   if (!dateString) return "Date unavailable";
 
@@ -134,9 +138,11 @@ function App() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  // Application management
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -145,6 +151,19 @@ function App() {
   const [formData, setFormData] = useState(emptyForm);
   const [formError, setFormError] = useState("");
 
+  // Document management
+  const [documentSearch, setDocumentSearch] = useState("");
+  const [documentBusy, setDocumentBusy] = useState(false);
+  const [documentError, setDocumentError] = useState("");
+
+  const [documentModalOpen, setDocumentModalOpen] = useState(false);
+  const [selectedDocument, setSelectedDocument] = useState(null);
+
+  const [documentTypeDraft, setDocumentTypeDraft] = useState("");
+  const [documentFieldsDraft, setDocumentFieldsDraft] = useState("{}");
+  const [documentDraftError, setDocumentDraftError] = useState("");
+
+  // Load dashboard data
   async function loadDashboardData() {
     try {
       setLoading(true);
@@ -184,8 +203,10 @@ function App() {
     setMobileMenuOpen(false);
     setError("");
     setSuccess("");
+    setDocumentError("");
   }
 
+  // Application form
   function openCreateModal() {
     setEditingApplication(null);
     setFormData(emptyForm);
@@ -195,6 +216,7 @@ function App() {
 
   function openEditModal(application) {
     setEditingApplication(application);
+
     setFormData({
       applicant_name: application.applicant_name || "",
       date_of_birth: application.date_of_birth || "",
@@ -202,6 +224,7 @@ function App() {
       processing_type: application.processing_type || "normal",
       citizenship_basis: application.citizenship_basis || "birth",
     });
+
     setFormError("");
     setModalOpen(true);
   }
@@ -242,6 +265,7 @@ function App() {
 
     const dob = new Date(`${formData.date_of_birth}T00:00:00`);
     const today = new Date();
+
     const minimumDate = new Date(
       `${getMaximumDateOfBirth()}T00:00:00`
     );
@@ -335,6 +359,148 @@ function App() {
     }
   }
 
+  // Document upload
+  async function handleDocumentUpload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+
+    if (!file) return;
+
+    const allowedExtensions = [".jpg", ".jpeg", ".png"];
+
+    const extension = file.name
+      .slice(file.name.lastIndexOf("."))
+      .toLowerCase();
+
+    if (!allowedExtensions.includes(extension)) {
+      setDocumentError("Please upload a JPG, JPEG, or PNG image.");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setDocumentError("File size must not exceed 5 MB.");
+      return;
+    }
+
+    try {
+      setDocumentBusy(true);
+      setDocumentError("");
+      setError("");
+
+      await uploadDocument(file);
+
+      showSuccess("Document uploaded and processed successfully.");
+
+      await loadDashboardData();
+    } catch (err) {
+      console.error("Document upload error:", err);
+      setDocumentError(err.message || "Unable to upload document.");
+    } finally {
+      setDocumentBusy(false);
+    }
+  }
+
+  // Open document editor
+  function openDocumentEditor(document) {
+    setSelectedDocument(document);
+
+    setDocumentTypeDraft(document.document_type || "");
+
+    setDocumentFieldsDraft(
+      JSON.stringify(document.fields || {}, null, 2)
+    );
+
+    setDocumentDraftError("");
+    setDocumentModalOpen(true);
+  }
+
+  // Update extracted document information
+  async function handleDocumentUpdate(event) {
+    event.preventDefault();
+
+    let extractedFields;
+
+    try {
+      extractedFields = JSON.parse(documentFieldsDraft);
+
+      if (
+        !extractedFields ||
+        Array.isArray(extractedFields) ||
+        typeof extractedFields !== "object"
+      ) {
+        throw new Error("Extracted fields must be a JSON object.");
+      }
+    } catch (err) {
+      setDocumentDraftError(
+        err.message || "Enter valid JSON for extracted fields."
+      );
+      return;
+    }
+
+    if (!documentTypeDraft.trim()) {
+      setDocumentDraftError("Document type is required.");
+      return;
+    }
+
+    try {
+      setDocumentBusy(true);
+      setDocumentDraftError("");
+
+      await updateDocument(selectedDocument.id, {
+        document_type: documentTypeDraft.trim(),
+        extracted_fields: extractedFields,
+      });
+
+      setDocumentModalOpen(false);
+      setSelectedDocument(null);
+
+      showSuccess("Document details updated successfully.");
+
+      await loadDashboardData();
+    } catch (err) {
+      console.error("Document update error:", err);
+
+      setDocumentDraftError(
+        err.message || "Unable to update document."
+      );
+    } finally {
+      setDocumentBusy(false);
+    }
+  }
+
+  // Delete document
+  async function handleDocumentDelete(document) {
+    const confirmed = window.confirm(
+      `Delete ${document.filename}? This action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setDocumentBusy(true);
+      setDocumentError("");
+
+      await deleteDocument(document.id);
+
+      showSuccess(
+        `Document #${document.id} deleted successfully.`
+      );
+
+      if (selectedDocument?.id === document.id) {
+        setSelectedDocument(null);
+        setDocumentModalOpen(false);
+      }
+
+      await loadDashboardData();
+    } catch (err) {
+      console.error("Document deletion error:", err);
+      setDocumentError(err.message || "Unable to delete document.");
+    } finally {
+      setDocumentBusy(false);
+    }
+  }
+
+  // Statistics
   const totalApplications = applications.length;
 
   const completedApplications = applications.filter((item) =>
@@ -376,6 +542,7 @@ function App() {
     },
   ];
 
+  // Filter applications
   const filteredApplications = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
 
@@ -404,9 +571,24 @@ function App() {
     });
   }, [applications, searchTerm, statusFilter]);
 
+  // Filter documents
+  const filteredDocuments = useMemo(() => {
+    const term = documentSearch.trim().toLowerCase();
+
+    return documents.filter((document) => {
+      return (
+        !term ||
+        String(document.id).includes(term) ||
+        (document.filename || "").toLowerCase().includes(term) ||
+        (document.document_type || "").toLowerCase().includes(term)
+      );
+    });
+  }, [documents, documentSearch]);
+
   return (
     <div className="min-h-screen bg-[#F8F5EC] text-[#183D32]">
       <div className="flex min-h-screen">
+
         {/* Sidebar */}
         <aside
           className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-[#E7E3D8] bg-[#FFFCF5] px-5 py-6 transition-transform lg:static lg:translate-x-0 ${
@@ -498,553 +680,651 @@ function App() {
 
               <div>
                 <p className="text-xs text-[#8A968A]">
-                  Workspace / {activePage}
+                  Welcome to your workspace
                 </p>
-                <h2 className="text-sm font-semibold">{activePage}</h2>
+                <h2 className="text-lg font-semibold">{activePage}</h2>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 md:gap-5">
-              <div className="hidden items-center gap-2 rounded-xl border border-[#E7E3D8] bg-white px-3 py-2 text-xs text-[#879286] sm:flex">
-                <Search size={15} /> NagrikAI workspace
+            <div className="flex items-center gap-3">
+              <div className="hidden items-center gap-2 rounded-full border border-[#E7E3D8] bg-white px-3 py-2 text-xs text-[#829083] sm:flex">
+                <span className="h-2 w-2 rounded-full bg-[#6C9A76]" />
+                Secure workspace
               </div>
 
               <button
-                className="relative rounded-xl p-2 text-[#607466] hover:bg-[#F0EEE5]"
+                className="relative rounded-full p-2 text-[#788579] hover:bg-[#F0EEE5]"
                 aria-label="Notifications"
               >
                 <Bell size={19} />
-                <span className="absolute right-2 top-2 h-2 w-2 rounded-full border border-white bg-[#B76D57]" />
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#C28B54]" />
               </button>
 
-              <div className="flex items-center gap-2 border-l border-[#E7E3D8] pl-3 md:pl-5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#DDE7D9] text-sm font-bold text-[#315A42]">
+              <div className="flex items-center gap-2 rounded-full bg-[#F0EEE5] py-1 pl-1 pr-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D6C29B] text-xs font-bold text-[#493E2D]">
                   V
                 </div>
-
-                <div className="hidden sm:block">
-                  <p className="text-xs font-semibold">Welcome back</p>
-                  <p className="text-[10px] text-[#8A968A]">
-                    Citizen account
-                  </p>
-                </div>
-
-                <ChevronDown
-                  size={15}
-                  className="hidden text-[#879286] sm:block"
-                />
+                <span className="hidden text-xs font-semibold sm:block">
+                  Citizen
+                </span>
+                <ChevronDown size={14} />
               </div>
             </div>
           </header>
 
-          <div className="mx-auto max-w-[1450px] px-5 py-8 md:px-9 md:py-10">
-            {/* Notifications */}
+          <div className="mx-auto max-w-7xl px-5 py-8 md:px-9">
             {error && (
-              <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                <span>{error}</span>
-                <button
-                  onClick={loadDashboardData}
-                  className="inline-flex shrink-0 items-center gap-2 font-semibold"
-                >
-                  <RefreshCw size={15} /> Retry
-                </button>
+              <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                <p>{error}</p>
               </div>
             )}
 
             {success && (
-              <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
-                <span className="flex items-center gap-2">
-                  <CheckCircle2 size={17} />
-                  {success}
-                </span>
-                <button
-                  onClick={() => setSuccess("")}
-                  aria-label="Dismiss success message"
-                >
-                  <X size={17} />
-                </button>
+              <div className="mb-5 flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+                <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+                <p>{success}</p>
               </div>
             )}
 
-            {/* MY APPLICATIONS PAGE */}
-            {activePage === "My Applications" ? (
-              <section>
-                <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-[0.17em] text-[#849283]">
-                      APPLICATION WORKSPACE
-                    </p>
-
-                    <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
-                      My Applications
-                      <span className="text-[#B69A6A]">.</span>
-                    </h1>
-
-                    <p className="mt-2 text-sm text-[#849083]">
-                      View and manage applications saved in your NagrikAI account.
-                    </p>
-                  </div>
-
-                  <button
-                    onClick={openCreateModal}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-[#183D32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285643]"
-                  >
-                    <Plus size={17} /> New application
-                  </button>
-                </div>
-
-                {/* Application statistics */}
-                <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  {[
-                    {
-                      label: "All applications",
-                      value: totalApplications,
-                    },
-                    {
-                      label: "In progress",
-                      value: inProgressApplications,
-                    },
-                    {
-                      label: "Completed",
-                      value: completedApplications,
-                    },
-                  ].map((item) => (
-                    <div
-                      key={item.label}
-                      className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-5"
-                    >
-                      <p className="text-xs text-[#899387]">
-                        {item.label}
-                      </p>
-                      <p className="mt-2 text-3xl font-semibold">
-                        {loading
-                          ? "—"
-                          : String(item.value).padStart(2, "0")}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Application records */}
-                <div className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-5 md:p-6">
-                  <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                    <div>
-                      <h3 className="font-semibold">
-                        Application records
-                      </h3>
-                      <p className="mt-1 text-xs text-[#929B90]">
-                        Live information retrieved from the backend database
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <div className="flex items-center gap-2 rounded-xl border border-[#E7E3D8] bg-white px-3 py-2">
-                        <Search size={16} className="text-[#899387]" />
-                        <input
-                          value={searchTerm}
-                          onChange={(event) =>
-                            setSearchTerm(event.target.value)
-                          }
-                          placeholder="Search applications..."
-                          className="w-full bg-transparent text-sm outline-none sm:w-52"
-                        />
-                      </div>
-
-                      <select
-                        value={statusFilter}
-                        onChange={(event) =>
-                          setStatusFilter(event.target.value)
-                        }
-                        className="rounded-xl border border-[#E7E3D8] bg-white px-3 py-2 text-sm text-[#52675A] outline-none"
-                      >
-                        <option value="all">All statuses</option>
-                        <option value="draft">Draft</option>
-                        <option value="in_progress">In progress</option>
-                        <option value="completed">Completed</option>
-                        <option value="rejected">Rejected</option>
-                      </select>
-
-                      <button
-                        onClick={loadDashboardData}
-                        disabled={loading}
-                        className="flex items-center justify-center gap-2 rounded-xl border border-[#E7E3D8] bg-white px-3 py-2 text-sm hover:bg-[#F4F2EA] disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          size={15}
-                          className={loading ? "animate-spin" : ""}
-                        />
-                        Refresh
-                      </button>
-                    </div>
-                  </div>
-
-                  {loading ? (
-                    <p className="py-12 text-center text-sm text-[#929B90]">
-                      Loading your applications...
-                    </p>
-                  ) : filteredApplications.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#D9DED4] px-5 py-12 text-center">
-                      <FileText
-                        size={34}
-                        className="mx-auto mb-3 text-[#9AA496]"
-                      />
-                      <p className="text-sm font-semibold">
-                        No matching applications
-                      </p>
-                      <p className="mt-1 text-xs text-[#929B90]">
-                        Try changing your search or status filter.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {filteredApplications.map((item) => (
-                        <article
-                          key={item.id}
-                          className="rounded-xl border border-[#EEEAE0] p-4 transition hover:border-[#B8C9B8] hover:bg-[#FEFDF8]"
-                        >
-                          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                            <div className="flex items-start gap-3">
-                              <div className="rounded-xl bg-[#EAF0E9] p-3 text-[#39735B]">
-                                <FileText size={20} />
-                              </div>
-
-                              <div>
-                                <h4 className="text-sm font-semibold">
-                                  {getApplicationTitle(item.service_type)}
-                                </h4>
-
-                                <p className="mt-1 text-xs text-[#849083]">
-                                  Applicant: {item.applicant_name || "Name unavailable"}
-                                </p>
-
-                                <p className="mt-1 text-[11px] text-[#929B90]">
-                                  Application #{item.id} · Created{" "}
-                                  {formatDate(item.created_at)}
-                                </p>
-
-                                <p className="mt-1 text-[11px] text-[#929B90]">
-                                  Date of birth: {formatDate(item.date_of_birth)}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-3 lg:justify-end">
-                              <div className="min-w-32">
-                                <label
-                                  htmlFor={`status-${item.id}`}
-                                  className="mb-1 block text-[10px] text-[#929B90]"
-                                >
-                                  Application status
-                                </label>
-
-                                <select
-                                  id={`status-${item.id}`}
-                                  value={item.application_status || "draft"}
-                                  onChange={(event) =>
-                                    handleStatusChange(item, event.target.value)
-                                  }
-                                  className={`w-full rounded-lg border border-[#E7E3D8] px-3 py-2 text-xs font-semibold outline-none ${getStatusClasses(item.application_status)}`}
-                                >
-                                  {APPLICATION_STATUSES.map((status) => (
-                                    <option key={status} value={status}>
-                                      {getStatusLabel(status)}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <button
-                                onClick={() => openEditModal(item)}
-                                className="inline-flex items-center gap-2 rounded-lg border border-[#DDE5D9] px-3 py-2 text-xs font-semibold text-[#39735B] transition hover:bg-[#EAF0E9]"
-                                title="Edit application"
-                              >
-                                <Pencil size={14} /> Edit
-                              </button>
-
-                              <button
-                                onClick={() => handleDeleteApplication(item)}
-                                className="inline-flex items-center gap-2 rounded-lg border border-red-100 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                                title="Delete application"
-                              >
-                                <Trash2 size={14} /> Delete
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
-            ) : activePage === "Overview" ? (
-              /* OVERVIEW DASHBOARD */
+            {/* OVERVIEW */}
+            {activePage === "Overview" && (
               <>
-                <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-[0.17em] text-[#849283]">
-                      NAGRIKAI DASHBOARD
-                    </p>
-
-                    <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
-                      Good evening
-                      <span className="text-[#B69A6A]">.</span>
-                    </h1>
-
-                    <p className="mt-2 text-sm text-[#849083]">
-                      Your government services, organised in one place.
-                    </p>
+                <section className="mb-8">
+                  <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#879386]">
+                    <Sparkles size={14} />
+                    YOUR CITIZEN SERVICES DASHBOARD
                   </div>
 
-                  <button
-                    onClick={() => changePage("My Applications")}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-[#183D32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285643]"
-                  >
-                    <Plus size={17} /> View applications
-                  </button>
-                </div>
+                  <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
+                    Government services, made simpler.
+                  </h1>
 
-                {/* Welcome banner */}
-                <section className="relative mb-8 overflow-hidden rounded-2xl bg-[#183D32] p-6 text-white md:p-8">
-                  <div className="relative z-10 max-w-xl">
-                    <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold tracking-wider text-[#E1D5B7]">
-                      <Sparkles size={13} /> YOUR AI-POWERED CITIZEN COMPANION
-                    </div>
-
-                    <h2 className="text-2xl font-semibold leading-snug md:text-3xl">
-                      Government paperwork,
-                      <br />
-                      made simpler.
-                    </h2>
-
-                    <p className="mt-3 max-w-md text-sm leading-6 text-[#D0DDD2]">
-                      Understand requirements, organise documents and navigate
-                      government services with intelligent assistance.
-                    </p>
-
-                    <button
-                      onClick={() => changePage("AI Assistant")}
-                      className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#F4EBD8] px-4 py-3 text-xs font-bold text-[#183D32] transition hover:bg-white"
-                    >
-                      Explore AI assistance <ArrowUpRight size={15} />
-                    </button>
-                  </div>
-
-                  <div className="pointer-events-none absolute -right-10 -top-24 h-80 w-80 rounded-full border border-white/10" />
-                  <div className="pointer-events-none absolute -right-2 -top-16 h-64 w-64 rounded-full border border-white/10" />
-                  <div className="pointer-events-none absolute -bottom-32 right-36 h-64 w-64 rounded-full bg-[#39735B]/40 blur-2xl" />
-
-                  <Landmark className="absolute bottom-7 right-10 hidden h-36 w-36 text-[#F4EBD8]/10 md:block" />
+                  <p className="mt-3 max-w-2xl text-sm leading-6 text-[#849083]">
+                    Manage your applications, organize your documents and
+                    get assistance with your paperwork in one place.
+                  </p>
                 </section>
 
-                {/* Statistics */}
                 <section className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   {stats.map(({ label, value, icon: Icon, note }) => (
                     <div
                       key={label}
                       className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-5"
                     >
-                      <div className="mb-5 flex items-center justify-between">
-                        <span className="text-xs font-medium text-[#899387]">
-                          {label}
-                        </span>
-
-                        <div className="rounded-xl bg-[#EAF0E9] p-2 text-[#39735B]">
-                          <Icon size={17} />
+                      <div className="flex items-center justify-between">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
+                          <Icon size={19} />
                         </div>
+                        <ArrowUpRight
+                          size={17}
+                          className="text-[#A2AA9E]"
+                        />
                       </div>
 
-                      <p className="text-3xl font-semibold">
-                        {loading ? "—" : String(value).padStart(2, "0")}
+                      <p className="mt-5 text-3xl font-semibold">
+                        {loading ? "—" : value}
                       </p>
 
-                      <p className="mt-1 text-[11px] text-[#929B90]">
-                        {note}
-                      </p>
+                      <p className="mt-1 text-sm font-semibold">{label}</p>
+                      <p className="mt-1 text-xs text-[#929B90]">{note}</p>
                     </div>
                   ))}
                 </section>
 
-                {/* Recent applications and quick actions */}
-                <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.65fr_1fr]">
-                  <section className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-5 md:p-6">
-                    <div className="mb-6 flex items-center justify-between">
+                <section className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                  <div className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-6 lg:col-span-2">
+                    <div className="mb-5 flex items-center justify-between">
                       <div>
-                        <h3 className="font-semibold">
+                        <h2 className="text-lg font-semibold">
                           Recent applications
-                        </h3>
+                        </h2>
                         <p className="mt-1 text-xs text-[#929B90]">
-                          Live records from your NagrikAI database
+                          Your latest application activity
                         </p>
                       </div>
 
                       <button
                         onClick={() => changePage("My Applications")}
-                        className="flex items-center gap-1 text-xs font-semibold text-[#39735B]"
+                        className="text-xs font-bold text-[#39735B] hover:underline"
                       >
-                        View all <ArrowUpRight size={14} />
+                        View all
                       </button>
                     </div>
 
                     {loading ? (
                       <p className="py-8 text-center text-sm text-[#929B90]">
-                        Fetching applications...
+                        Loading applications...
                       </p>
                     ) : applications.length === 0 ? (
-                      <p className="py-8 text-center text-sm text-[#929B90]">
-                        No applications yet.
-                      </p>
+                      <div className="rounded-xl bg-[#F5F3EB] px-5 py-8 text-center">
+                        <FileText
+                          size={25}
+                          className="mx-auto text-[#91A092]"
+                        />
+                        <p className="mt-3 text-sm font-semibold">
+                          No applications yet
+                        </p>
+                        <p className="mt-1 text-xs text-[#929B90]">
+                          Create your first application to get started.
+                        </p>
+                        <button
+                          onClick={openCreateModal}
+                          className="mt-4 rounded-xl bg-[#183D32] px-4 py-2.5 text-xs font-semibold text-white"
+                        >
+                          Create application
+                        </button>
+                      </div>
                     ) : (
                       <div className="space-y-3">
-                        {applications.slice(0, 5).map((item) => (
+                        {applications.slice(0, 4).map((application) => (
                           <div
-                            key={item.id}
-                            className="rounded-xl border border-[#EEEAE0] p-4"
+                            key={application.id}
+                            className="flex flex-col justify-between gap-3 rounded-xl border border-[#EEEAE0] p-4 sm:flex-row sm:items-center"
                           >
-                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                              <div>
-                                <h4 className="text-sm font-semibold">
-                                  {getApplicationTitle(item.service_type)}
-                                </h4>
-
-                                <p className="mt-1 text-[11px] text-[#939B91]">
-                                  {item.applicant_name} ·{" "}
-                                  {formatDate(item.created_at)}
-                                </p>
-                              </div>
-
-                              <span
-                                className={`w-fit rounded-full px-3 py-1 text-[10px] font-semibold ${getStatusClasses(
-                                  item.application_status
-                                )}`}
-                              >
-                                {getStatusLabel(item.application_status)}
-                              </span>
+                            <div>
+                              <p className="text-sm font-semibold">
+                                {getApplicationTitle(application.service_type)}
+                              </p>
+                              <p className="mt-1 text-xs text-[#929B90]">
+                                {application.applicant_name} · Application #
+                                {application.id}
+                              </p>
                             </div>
+
+                            <span
+                              className={`w-fit rounded-full px-3 py-1 text-[10px] font-bold ${getStatusClasses(
+                                application.application_status
+                              )}`}
+                            >
+                              {getStatusLabel(application.application_status)}
+                            </span>
                           </div>
                         ))}
                       </div>
                     )}
-                  </section>
+                  </div>
 
-                  <section className="space-y-5">
-                    <div className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-5 md:p-6">
-                      <h3 className="font-semibold">Quick actions</h3>
-
-                      <p className="mt-1 text-xs text-[#929B90]">
-                        What would you like to do today?
-                      </p>
-
-                      <div className="mt-5 space-y-2">
-                        {[
-                          {
-                            title: "Upload a document",
-                            subtitle: "Extract information using AI",
-                            icon: Upload,
-                            page: "Documents",
-                          },
-                          {
-                            title: "Check document requirements",
-                            subtitle: "Find what you need to apply",
-                            icon: ClipboardCheck,
-                            page: "Document Checklist",
-                          },
-                          {
-                            title: "Ask AI Assistant",
-                            subtitle: "Get help with your paperwork",
-                            icon: Bot,
-                            page: "AI Assistant",
-                          },
-                        ].map(({ title, subtitle, icon: Icon, page }) => (
-                          <button
-                            key={title}
-                            onClick={() => changePage(page)}
-                            className="flex w-full items-center gap-3 rounded-xl border border-[#EEEAE0] p-3 text-left transition hover:border-[#B8C9B8] hover:bg-[#F6F6EF]"
-                          >
-                            <div className="rounded-lg bg-[#EAF0E9] p-2 text-[#39735B]">
-                              <Icon size={17} />
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-semibold">
-                                {title}
-                              </p>
-
-                              <p className="mt-1 text-[10px] text-[#929B90]">
-                                {subtitle}
-                              </p>
-                            </div>
-
-                            <ArrowRight
-                              size={15}
-                              className="text-[#9AA496]"
-                            />
-                          </button>
-                        ))}
-                      </div>
+                  <div className="rounded-2xl bg-[#183D32] p-6 text-[#FFFCF5]">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#315C49] text-[#E8D8B5]">
+                      <Sparkles size={21} />
                     </div>
 
-                    <div className="rounded-2xl border border-[#E8DEC9] bg-[#F4EBD8] p-5">
-                      <div className="mb-3 flex items-center gap-2 text-[#816A42]">
-                        <AlertCircle size={17} />
-                        <span className="text-xs font-semibold">
-                          A helpful reminder
-                        </span>
-                      </div>
+                    <h2 className="mt-5 text-xl font-semibold">
+                      Your AI paperwork assistant
+                    </h2>
 
-                      <p className="text-sm font-medium leading-6 text-[#574B38]">
-                        Keep your documents up to date before starting a new
-                        application.
-                      </p>
+                    <p className="mt-3 text-sm leading-6 text-[#D4E0D5]">
+                      Upload your documents and let NagrikAI help extract
+                      information, identify missing details and organize
+                      your records.
+                    </p>
 
-                      <button
-                        onClick={() => changePage("Documents")}
-                        className="mt-3 flex items-center gap-1 text-xs font-bold text-[#39735B]"
-                      >
-                        Open document vault <ArrowRight size={14} />
-                      </button>
-                    </div>
-                  </section>
-                </div>
+                    <button
+                      onClick={() => changePage("Documents")}
+                      className="mt-6 flex w-full items-center justify-between rounded-xl bg-[#F8F5EC] px-4 py-3 text-sm font-semibold text-[#183D32] hover:bg-white"
+                    >
+                      Open document vault <ArrowRight size={16} />
+                    </button>
+                  </div>
+                </section>
               </>
-            ) : (
-              /* Other workspace sections */
-              <section className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-8">
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
-                  {activePage === "Documents" ? (
-                    <FolderOpen />
-                  ) : activePage === "AI Assistant" ? (
-                    <Bot />
-                  ) : activePage === "Document Checklist" ? (
-                    <ClipboardCheck />
+            )}
+
+            {/* MY APPLICATIONS */}
+            {activePage === "My Applications" && (
+              <>
+                <section className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#879386]">
+                      APPLICATION WORKSPACE
+                    </p>
+                    <h1 className="mt-2 text-3xl font-semibold">
+                      My Applications
+                    </h1>
+                    <p className="mt-2 text-sm text-[#849083]">
+                      Create, track and manage your government applications.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={openCreateModal}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#183D32] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#285643]"
+                  >
+                    <Plus size={17} />
+                    New application
+                  </button>
+                </section>
+
+                <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-4 md:flex-row">
+                  <div className="relative flex-1">
+                    <Search
+                      size={17}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#929B90]"
+                    />
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                      placeholder="Search by applicant, service or ID..."
+                      className="w-full rounded-xl border border-[#E7E3D8] bg-white py-3 pl-10 pr-4 text-sm outline-none focus:border-[#39735B]"
+                    />
+                  </div>
+
+                  <select
+                    value={statusFilter}
+                    onChange={(event) => setStatusFilter(event.target.value)}
+                    className="rounded-xl border border-[#E7E3D8] bg-white px-4 py-3 text-sm outline-none focus:border-[#39735B]"
+                  >
+                    <option value="all">All statuses</option>
+                    <option value="draft">Draft</option>
+                    <option value="in_progress">In progress</option>
+                    <option value="completed">Completed</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+
+                  <button
+                    onClick={loadDashboardData}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E7E3D8] px-4 py-3 text-sm font-semibold text-[#607466] hover:bg-[#F4F2EA]"
+                  >
+                    <RefreshCw size={16} />
+                    Refresh
+                  </button>
+                </section>
+
+                <section className="overflow-hidden rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5]">
+                  <div className="flex items-center justify-between border-b border-[#EEEAE0] px-5 py-4">
+                    <div>
+                      <h2 className="font-semibold">Application records</h2>
+                      <p className="mt-1 text-xs text-[#929B90]">
+                        {filteredApplications.length} record(s) found
+                      </p>
+                    </div>
+                  </div>
+
+                  {loading ? (
+                    <p className="py-12 text-center text-sm text-[#929B90]">
+                      Loading applications...
+                    </p>
+                  ) : filteredApplications.length === 0 ? (
+                    <div className="px-5 py-14 text-center">
+                      <FolderOpen
+                        size={30}
+                        className="mx-auto text-[#A0AA9F]"
+                      />
+                      <p className="mt-3 text-sm font-semibold">
+                        No applications found
+                      </p>
+                      <p className="mt-1 text-xs text-[#929B90]">
+                        Try changing your search or create a new application.
+                      </p>
+                    </div>
                   ) : (
-                    <Settings />
+                    <div className="divide-y divide-[#EEEAE0]">
+                      {filteredApplications.map((application) => (
+                        <article
+                          key={application.id}
+                          className="p-5 transition hover:bg-[#FBFAF5]"
+                        >
+                          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                            <div className="flex items-start gap-3">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
+                                <FileText size={20} />
+                              </div>
+
+                              <div>
+                                <h3 className="font-semibold">
+                                  {application.applicant_name}
+                                </h3>
+                                <p className="mt-1 text-xs text-[#929B90]">
+                                  {getApplicationTitle(application.service_type)}
+                                  {" · "}Application #{application.id}
+                                </p>
+                                <p className="mt-1 text-xs text-[#929B90]">
+                                  Date of birth:{" "}
+                                  {formatDate(application.date_of_birth)}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${getStatusClasses(
+                                  application.application_status
+                                )}`}
+                              >
+                                {getStatusLabel(application.application_status)}
+                              </span>
+
+                              <select
+                                value={application.application_status || "draft"}
+                                onChange={(event) =>
+                                  handleStatusChange(
+                                    application,
+                                    event.target.value
+                                  )
+                                }
+                                className="rounded-lg border border-[#E7E3D8] bg-white px-3 py-2 text-xs outline-none focus:border-[#39735B]"
+                                aria-label="Change application status"
+                              >
+                                {APPLICATION_STATUSES.map((status) => (
+                                  <option key={status} value={status}>
+                                    {getStatusLabel(status)}
+                                  </option>
+                                ))}
+                              </select>
+
+                              <button
+                                onClick={() => openEditModal(application)}
+                                className="rounded-lg border border-[#E7E3D8] p-2.5 text-[#607466] hover:bg-[#F0EEE5]"
+                                title="Edit application"
+                              >
+                                <Pencil size={15} />
+                              </button>
+
+                              <button
+                                onClick={() =>
+                                  handleDeleteApplication(application)
+                                }
+                                className="rounded-lg border border-red-100 p-2.5 text-red-600 hover:bg-red-50"
+                                title="Delete application"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 flex flex-wrap gap-5 text-[11px] text-[#929B90]">
+                            <span>
+                              Created: {formatDate(application.created_at)}
+                            </span>
+                            <span>
+                              Updated: {formatDate(application.updated_at)}
+                            </span>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
                   )}
+                </section>
+              </>
+            )}
+
+            {/* DOCUMENT MANAGEMENT */}
+            {activePage === "Documents" && (
+              <>
+                <section className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#879386]">
+                      DOCUMENT WORKSPACE
+                    </p>
+                    <h1 className="mt-2 text-3xl font-semibold">
+                      My Documents
+                    </h1>
+                    <p className="mt-2 max-w-2xl text-sm leading-6 text-[#849083]">
+                      Upload identity and supporting documents. NagrikAI
+                      extracts information, checks completeness and stores
+                      the results in your document vault.
+                    </p>
+                  </div>
+
+                  <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#183D32] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#285643]">
+                    {documentBusy ? (
+                      <RefreshCw size={17} className="animate-spin" />
+                    ) : (
+                      <Upload size={17} />
+                    )}
+
+                    {documentBusy ? "Processing..." : "Upload document"}
+
+                    <input
+                      type="file"
+                      accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                      className="hidden"
+                      disabled={documentBusy}
+                      onChange={handleDocumentUpload}
+                    />
+                  </label>
+                </section>
+
+                <div className="mb-5 rounded-xl border border-[#E9E5DA] bg-[#FFFCF5] px-4 py-3 text-xs leading-5 text-[#788579]">
+                  Supported formats: JPG, JPEG and PNG. Maximum file size:
+                  5 MB. PDF files are not supported by the current upload API.
                 </div>
 
-                <h1 className="text-2xl font-semibold">{activePage}</h1>
-
-                <p className="mt-2 max-w-xl text-sm leading-6 text-[#849083]">
-                  This section is the next part of the NagrikAI workspace.
-                  Your My Applications page is now connected to the live
-                  application management APIs.
-                </p>
-
-                {activePage === "Documents" && (
-                  <p className="mt-4 text-sm font-medium text-[#39735B]">
-                    {loading
-                      ? "Loading documents..."
-                      : `${documents.length} document record(s) found in your database.`}
-                  </p>
+                {documentError && (
+                  <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                    <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                    <p>{documentError}</p>
+                  </div>
                 )}
 
-                <button
-                  onClick={() => changePage("Overview")}
-                  className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#183D32] px-4 py-3 text-sm font-semibold text-white"
-                >
-                  Back to overview <ArrowRight size={16} />
-                </button>
-              </section>
+                <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-4 sm:flex-row">
+                  <div className="relative flex-1">
+                    <Search
+                      size={17}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#929B90]"
+                    />
+                    <input
+                      type="text"
+                      value={documentSearch}
+                      onChange={(event) =>
+                        setDocumentSearch(event.target.value)
+                      }
+                      placeholder="Search by filename, document type or ID..."
+                      className="w-full rounded-xl border border-[#E7E3D8] bg-white py-3 pl-10 pr-4 text-sm outline-none focus:border-[#39735B]"
+                    />
+                  </div>
+
+                  <button
+                    onClick={loadDashboardData}
+                    disabled={loading || documentBusy}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E7E3D8] px-4 py-3 text-sm font-semibold text-[#607466] hover:bg-[#F4F2EA] disabled:opacity-50"
+                  >
+                    <RefreshCw size={16} />
+                    Refresh documents
+                  </button>
+                </section>
+
+                <section className="overflow-hidden rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5]">
+                  <div className="flex flex-col justify-between gap-2 border-b border-[#EEEAE0] px-5 py-4 sm:flex-row sm:items-center">
+                    <div>
+                      <h2 className="font-semibold">Document records</h2>
+                      <p className="mt-1 text-xs text-[#929B90]">
+                        {filteredDocuments.length} document(s) found
+                      </p>
+                    </div>
+
+                    <span className="text-xs text-[#929B90]">
+                      Stored in your NagrikAI database
+                    </span>
+                  </div>
+
+                  {loading ? (
+                    <p className="py-12 text-center text-sm text-[#929B90]">
+                      Loading documents...
+                    </p>
+                  ) : filteredDocuments.length === 0 ? (
+                    <div className="px-5 py-14 text-center">
+                      <FolderOpen
+                        size={32}
+                        className="mx-auto text-[#A0AA9F]"
+                      />
+                      <p className="mt-3 text-sm font-semibold">
+                        No documents found
+                      </p>
+                      <p className="mt-1 text-xs text-[#929B90]">
+                        Upload a JPG, JPEG or PNG document to get started.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#EEEAE0]">
+                      {filteredDocuments.map((document) => (
+                        <article
+                          key={document.id}
+                          className="p-5 transition hover:bg-[#FBFAF5]"
+                        >
+                          <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-start">
+                            <div className="flex min-w-0 items-start gap-3">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
+                                <FileText size={20} />
+                              </div>
+
+                              <div className="min-w-0">
+                                <h3 className="break-all text-sm font-semibold">
+                                  {document.filename}
+                                </h3>
+                                <p className="mt-1 text-xs text-[#929B90]">
+                                  Document #{document.id} ·{" "}
+                                  {document.document_type || "Unclassified"}
+                                </p>
+                                <p className="mt-1 text-xs text-[#929B90]">
+                                  Uploaded: {formatDate(document.upload_time)}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-[#EAF0E9] px-3 py-1.5 text-[10px] font-bold text-[#39735B]">
+                                AI confidence:{" "}
+                                {document.confidence ?? "N/A"}
+                                {document.confidence != null ? "%" : ""}
+                              </span>
+
+                              <span
+                                className={`rounded-full px-3 py-1.5 text-[10px] font-bold ${
+                                  document.validation?.is_complete
+                                    ? "bg-[#E6EFE6] text-[#39735B]"
+                                    : "bg-[#F4EBD8] text-[#96783F]"
+                                }`}
+                              >
+                                {document.validation?.is_complete
+                                  ? "Complete"
+                                  : "Needs review"}
+                              </span>
+
+                              <button
+                                onClick={() => openDocumentEditor(document)}
+                                className="rounded-lg border border-[#E7E3D8] p-2.5 text-[#607466] hover:bg-[#F0EEE5]"
+                                title="View and edit document"
+                              >
+                                <Pencil size={15} />
+                              </button>
+
+                              <button
+                                onClick={() => handleDocumentDelete(document)}
+                                disabled={documentBusy}
+                                className="rounded-lg border border-red-100 p-2.5 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                title="Delete document"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 grid gap-3 md:grid-cols-2">
+                            <div className="rounded-xl bg-[#F5F3EB] p-3">
+                              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#929B90]">
+                                Extracted fields
+                              </p>
+
+                              {Object.keys(document.fields || {}).length ===
+                              0 ? (
+                                <p className="mt-2 text-xs text-[#929B90]">
+                                  No extracted fields available.
+                                </p>
+                              ) : (
+                                <div className="mt-2 space-y-1">
+                                  {Object.entries(document.fields || {})
+                                    .slice(0, 4)
+                                    .map(([key, value]) => (
+                                      <p
+                                        key={key}
+                                        className="break-words text-xs text-[#607466]"
+                                      >
+                                        <span className="font-semibold">
+                                          {key}:
+                                        </span>{" "}
+                                        {String(value ?? "—")}
+                                      </p>
+                                    ))}
+
+                                  {Object.keys(document.fields || {}).length >
+                                    4 && (
+                                    <p className="pt-1 text-[10px] text-[#929B90]">
+                                      Open document to view all fields.
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="rounded-xl bg-[#F5F3EB] p-3">
+                              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#929B90]">
+                                Validation
+                              </p>
+
+                              {document.validation?.missing_fields?.length >
+                              0 ? (
+                                <p className="mt-2 text-xs text-[#96783F]">
+                                  Missing:{" "}
+                                  {document.validation.missing_fields.join(
+                                    ", "
+                                  )}
+                                </p>
+                              ) : (
+                                <p className="mt-2 text-xs text-[#607466]">
+                                  No missing fields reported.
+                                </p>
+                              )}
+
+                              {document.validation?.warnings?.length > 0 && (
+                                <p className="mt-1 text-xs text-[#96783F]">
+                                  {document.validation.warnings.length}{" "}
+                                  warning(s) reported.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
             )}
+
+            {/* OTHER WORKSPACE SECTIONS */}
+            {activePage !== "Overview" &&
+              activePage !== "My Applications" &&
+              activePage !== "Documents" && (
+                <section className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-8">
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
+                    {activePage === "AI Assistant" ? (
+                      <Bot />
+                    ) : activePage === "Document Checklist" ? (
+                      <ClipboardCheck />
+                    ) : (
+                      <Settings />
+                    )}
+                  </div>
+
+                  <h1 className="text-2xl font-semibold">{activePage}</h1>
+
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-[#849083]">
+                    This section is the next part of the NagrikAI workspace.
+                    Your My Applications and Documents pages are connected
+                    to the live APIs.
+                  </p>
+
+                  <button
+                    onClick={() => changePage("Overview")}
+                    className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#183D32] px-4 py-3 text-sm font-semibold text-white"
+                  >
+                    Back to overview <ArrowRight size={16} />
+                  </button>
+                </section>
+              )}
 
             {/* Footer */}
             <footer className="mt-9 flex flex-col justify-between gap-2 border-t border-[#E7E3D8] pt-5 text-[10px] text-[#929B90] sm:flex-row">
@@ -1058,6 +1338,185 @@ function App() {
           </div>
         </main>
       </div>
+
+      {/* DOCUMENT EDIT MODAL */}
+      {documentModalOpen && selectedDocument && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto bg-black/40 p-4">
+          <div className="my-auto w-full max-w-2xl rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-6 shadow-2xl">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#849283]">
+                  DOCUMENT WORKSPACE
+                </p>
+
+                <h2 className="mt-2 text-xl font-semibold">
+                  Edit extracted information
+                </h2>
+
+                <p className="mt-1 break-all text-xs text-[#849083]">
+                  {selectedDocument.filename}
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  if (!documentBusy) {
+                    setDocumentModalOpen(false);
+                    setSelectedDocument(null);
+                  }
+                }}
+                disabled={documentBusy}
+                className="rounded-lg p-2 hover:bg-[#F0EEE5]"
+                aria-label="Close editor"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl bg-[#F5F3EB] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#929B90]">
+                  AI confidence
+                </p>
+                <p className="mt-1 text-lg font-semibold">
+                  {selectedDocument.confidence ?? "N/A"}
+                  {selectedDocument.confidence != null ? "%" : ""}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-[#F5F3EB] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#929B90]">
+                  Validation status
+                </p>
+                <p className="mt-1 text-sm font-semibold">
+                  {selectedDocument.validation?.is_complete
+                    ? "Complete"
+                    : "Needs review"}
+                </p>
+              </div>
+            </div>
+
+            {selectedDocument.validation?.missing_fields?.length > 0 && (
+              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <p className="text-xs font-semibold text-amber-800">
+                  Missing fields
+                </p>
+                <p className="mt-1 text-xs text-amber-700">
+                  {selectedDocument.validation.missing_fields.join(", ")}
+                </p>
+              </div>
+            )}
+
+            {selectedDocument.validation?.warnings?.length > 0 && (
+              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <p className="text-xs font-semibold text-amber-800">
+                  Validation warnings
+                </p>
+                <ul className="mt-1 list-inside list-disc text-xs text-amber-700">
+                  {selectedDocument.validation.warnings.map(
+                    (warning, index) => (
+                      <li key={index}>{warning}</li>
+                    )
+                  )}
+                </ul>
+              </div>
+            )}
+
+            <form onSubmit={handleDocumentUpdate} className="space-y-4">
+              <div>
+                <label
+                  className="mb-2 block text-xs font-semibold text-[#52675A]"
+                  htmlFor="document_type_edit"
+                >
+                  Document type
+                </label>
+
+                <input
+                  id="document_type_edit"
+                  value={documentTypeDraft}
+                  onChange={(event) =>
+                    setDocumentTypeDraft(event.target.value)
+                  }
+                  required
+                  className="w-full rounded-xl border border-[#E7E3D8] bg-white px-4 py-3 text-sm outline-none focus:border-[#39735B]"
+                />
+              </div>
+
+              <div>
+                <label
+                  className="mb-2 block text-xs font-semibold text-[#52675A]"
+                  htmlFor="document_fields_edit"
+                >
+                  Extracted fields (JSON)
+                </label>
+
+                <textarea
+                  id="document_fields_edit"
+                  value={documentFieldsDraft}
+                  onChange={(event) =>
+                    setDocumentFieldsDraft(event.target.value)
+                  }
+                  rows={10}
+                  spellCheck="false"
+                  className="w-full rounded-xl border border-[#E7E3D8] bg-white px-4 py-3 font-mono text-xs outline-none focus:border-[#39735B]"
+                />
+              </div>
+
+              <p className="text-[11px] leading-5 text-[#929B90]">
+                Keep the extracted fields as a valid JSON object. Your
+                changes will be saved to the document record.
+              </p>
+
+              {documentDraftError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {documentDraftError}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!documentBusy) {
+                      setDocumentModalOpen(false);
+                      setSelectedDocument(null);
+                    }
+                  }}
+                  disabled={documentBusy}
+                  className="rounded-xl border border-[#E7E3D8] px-5 py-3 text-sm font-semibold text-[#607466]"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={documentBusy}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#183D32] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {documentBusy ? (
+                    <RefreshCw size={16} className="animate-spin" />
+                  ) : (
+                    <Save size={16} />
+                  )}
+                  Save document
+                </button>
+              </div>
+            </form>
+
+            {/* OCR extracted text */}
+            <div className="mt-6 border-t border-[#E7E3D8] pt-5">
+              <h3 className="text-sm font-semibold">
+                OCR extracted text
+              </h3>
+
+              <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap rounded-xl bg-[#F5F3EB] p-4 text-xs leading-5 text-[#607466]">
+                {selectedDocument.extracted_text ||
+                  "No OCR text available."}
+              </pre>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CREATE / EDIT APPLICATION MODAL */}
       {modalOpen && (
@@ -1207,12 +1666,15 @@ function App() {
                   <p className="text-xs font-semibold text-[#52675A]">
                     Application ID: {editingApplication.id}
                   </p>
+
                   <p className="mt-1 text-xs text-[#849083]">
                     Current status:{" "}
                     {getStatusLabel(editingApplication.application_status)}
                   </p>
+
                   <p className="mt-1 text-[10px] text-[#929B90]">
-                    Use the status selector on the application card to update its status.
+                    Use the status selector on the application card to
+                    update its status.
                   </p>
                 </div>
               )}

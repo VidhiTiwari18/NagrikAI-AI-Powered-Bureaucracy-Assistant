@@ -2,6 +2,7 @@
 import logging
 import os
 import uuid
+
 from io import BytesIO
 from pathlib import Path
 
@@ -245,6 +246,7 @@ def get_passport_checklist(
 
 @app.get(
     "/documents",
+    response_model=list[DocumentResponse],
     tags=["Documents"],
 )
 def read_documents(
@@ -255,6 +257,7 @@ def read_documents(
 
 @app.get(
     "/documents/{document_id}",
+    response_model=DocumentResponse,
     tags=["Documents"],
 )
 def read_document(
@@ -277,6 +280,7 @@ def read_document(
 
 @app.put(
     "/documents/{document_id}",
+    response_model=DocumentResponse,
     tags=["Documents"],
 )
 def update_document_api(
@@ -423,7 +427,7 @@ async def upload_document(
             extracted_text=extracted_text,
         )
 
-        # 7. Save extracted information in database.
+        # 7. Prepare extracted information.
 
         validation_data = document_information.get(
             "validation",
@@ -440,6 +444,8 @@ async def upload_document(
             "fields",
             {},
         )
+
+        # 8. Save document in database.
 
         document = Document(
             filename=original_filename,
@@ -460,21 +466,17 @@ async def upload_document(
         db.commit()
         db.refresh(document)
 
-        # 8. Return structured response.
+        # 9. Return structured response with database ID.
 
         return DocumentResponse(
-            filename=original_filename,
-            document_type=document_information.get(
-                "document_type",
-                "Unknown",
-            ),
-            confidence=document_information.get(
-                "confidence",
-                0,
-            ),
-            fields=fields_data,
-            validation=validation_data,
-            extracted_text=extracted_text,
+            id=document.id,
+            filename=document.filename,
+            document_type=document.document_type,
+            confidence=document.confidence,
+            fields=document.extracted_fields,
+            validation=document.validation,
+            extracted_text=document.ocr_text,
+            upload_time=document.upload_time,
         )
 
     except HTTPException:
