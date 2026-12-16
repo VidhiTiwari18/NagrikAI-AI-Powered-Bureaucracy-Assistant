@@ -5,7 +5,7 @@ from app.core.gemini_client import client
 from app.services.retrieval_service import retrieve_relevant_chunks
 
 
-GENERATION_MODEL = "gemini-2.5-flash"
+GENERATION_MODEL = "gemini-3.5-flash-lite"
 
 
 def ask_passport_question(db: Session, question: str) -> dict:

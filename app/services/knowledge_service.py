@@ -19,7 +19,6 @@ def split_into_chunks(
 
     text = text.strip()
     chunks = []
-
     start = 0
 
     while start < len(text):
@@ -78,30 +77,137 @@ def ingest_knowledge(
         db.flush()
 
         for index, chunk_text in enumerate(chunks):
+            print(
+                f"Generating embedding for chunk {index + 1}/{len(chunks)}...",
+                flush=True,
+            )
 
             embedding = generate_embedding(chunk_text)
 
             if len(embedding) != 768:
-                raise ValueError(
-                    "Unexpected embedding dimension."
-                )
+                raise ValueError("Unexpected embedding dimension.")
 
-            knowledge_chunk = KnowledgeChunk(
-                source_id=source.id,
-                chunk_index=index,
-                content=chunk_text,
-                embedding=embedding,
+            db.add(
+                KnowledgeChunk(
+                    source_id=source.id,
+                    chunk_index=index,
+                    content=chunk_text,
+                    embedding=embedding,
+                )
             )
 
-            db.add(knowledge_chunk)
+            print(
+                f"Chunk {index + 1}/{len(chunks)} completed.",
+                flush=True,
+            )
 
         db.commit()
+
+        print("All chunks stored successfully.", flush=True)
 
         return {
             "source_id": source.id,
             "title": source.title,
             "total_chunks": len(chunks),
             "status": "success",
+        }
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+def replace_knowledge_source(
+    db: Session,
+    title: str,
+    authority: str,
+    source_url: str,
+    content: str,
+    is_verified: bool = True,
+) -> dict:
+    """
+    Safely update an existing knowledge source.
+
+    Generates all new embeddings before deleting old chunks.
+    Keeps the original source record and source ID.
+    """
+
+    if not title.strip() or not authority.strip():
+        raise ValueError("Title and authority are required.")
+
+    if not content or not content.strip():
+        raise ValueError("Source content cannot be empty.")
+
+    source = (
+        db.query(KnowledgeSource)
+        .filter(
+            KnowledgeSource.title == title,
+            KnowledgeSource.source_url == source_url,
+        )
+        .first()
+    )
+
+    if source is None:
+        raise ValueError("Knowledge source does not exist.")
+
+    chunks = split_into_chunks(content)
+    new_embeddings = []
+
+    try:
+        # First generate every embedding.
+        # Existing database chunks remain untouched during this step.
+
+        for index, chunk_text in enumerate(chunks):
+            print(
+                f"Generating replacement embedding "
+                f"{index + 1}/{len(chunks)}...",
+                flush=True,
+            )
+
+            embedding = generate_embedding(chunk_text)
+
+            if len(embedding) != 768:
+                raise ValueError("Unexpected embedding dimension.")
+
+            new_embeddings.append(embedding)
+
+            print(
+                f"Replacement chunk {index + 1}/{len(chunks)} completed.",
+                flush=True,
+            )
+
+        # Only after all embeddings succeed do we modify the database.
+
+        db.query(KnowledgeChunk).filter(
+            KnowledgeChunk.source_id == source.id
+        ).delete(synchronize_session=False)
+
+        source.authority = authority
+        source.source_url = source_url
+        source.is_verified = 1 if is_verified else 0
+
+        for index, chunk_text in enumerate(chunks):
+            db.add(
+                KnowledgeChunk(
+                    source_id=source.id,
+                    chunk_index=index,
+                    content=chunk_text,
+                    embedding=new_embeddings[index],
+                )
+            )
+
+        db.commit()
+
+        print(
+            "Existing knowledge source updated successfully.",
+            flush=True,
+        )
+
+        return {
+            "source_id": source.id,
+            "title": source.title,
+            "total_chunks": len(chunks),
+            "status": "updated",
         }
 
     except Exception:
