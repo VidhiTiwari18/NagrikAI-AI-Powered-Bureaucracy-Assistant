@@ -1,4 +1,6 @@
+
 import { useEffect, useMemo, useState } from "react";
+
 import {
   LayoutDashboard,
   FileText,
@@ -25,6 +27,10 @@ import {
   Trash2,
   X,
   Save,
+  Send,
+  ExternalLink,
+  BookOpen,
+  ShieldCheck,
 } from "lucide-react";
 
 import {
@@ -36,9 +42,13 @@ import {
   uploadDocument,
   updateDocument,
   deleteDocument,
+  askPassportQuestion,
 } from "./services/api";
 
-// Navigation
+// --------------------------------------------------
+// NAVIGATION
+// --------------------------------------------------
+
 const navigation = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "My Applications", icon: FileText },
@@ -65,7 +75,16 @@ const emptyForm = {
   citizenship_basis: "birth",
 };
 
-// Helpers
+const suggestedQuestions = [
+  "Which documents are accepted as proof of present address?",
+  "Is Aadhaar accepted as address proof for a passport?",
+  "What documents can be used as proof of date of birth?",
+];
+
+// --------------------------------------------------
+// HELPER FUNCTIONS
+// --------------------------------------------------
+
 function formatDate(dateString) {
   if (!dateString) return "Date unavailable";
 
@@ -129,6 +148,10 @@ function getMaximumDateOfBirth() {
   return date.toISOString().split("T")[0];
 }
 
+// --------------------------------------------------
+// MAIN APPLICATION
+// --------------------------------------------------
+
 function App() {
   const [activePage, setActivePage] = useState("Overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -163,7 +186,16 @@ function App() {
   const [documentFieldsDraft, setDocumentFieldsDraft] = useState("{}");
   const [documentDraftError, setDocumentDraftError] = useState("");
 
-  // Load dashboard data
+  // AI Assistant
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [assistantMessages, setAssistantMessages] = useState([]);
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantError, setAssistantError] = useState("");
+
+  // --------------------------------------------------
+  // LOAD DASHBOARD DATA
+  // --------------------------------------------------
+
   async function loadDashboardData() {
     try {
       setLoading(true);
@@ -204,9 +236,13 @@ function App() {
     setError("");
     setSuccess("");
     setDocumentError("");
+    setAssistantError("");
   }
 
-  // Application form
+  // --------------------------------------------------
+  // APPLICATION MANAGEMENT
+  // --------------------------------------------------
+
   function openCreateModal() {
     setEditingApplication(null);
     setFormData(emptyForm);
@@ -359,7 +395,10 @@ function App() {
     }
   }
 
-  // Document upload
+  // --------------------------------------------------
+  // DOCUMENT MANAGEMENT
+  // --------------------------------------------------
+
   async function handleDocumentUpload(event) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -400,7 +439,6 @@ function App() {
     }
   }
 
-  // Open document editor
   function openDocumentEditor(document) {
     setSelectedDocument(document);
 
@@ -414,7 +452,6 @@ function App() {
     setDocumentModalOpen(true);
   }
 
-  // Update extracted document information
   async function handleDocumentUpdate(event) {
     event.preventDefault();
 
@@ -468,7 +505,6 @@ function App() {
     }
   }
 
-  // Delete document
   async function handleDocumentDelete(document) {
     const confirmed = window.confirm(
       `Delete ${document.filename}? This action cannot be undone.`
@@ -500,7 +536,72 @@ function App() {
     }
   }
 
-  // Statistics
+  // --------------------------------------------------
+  // AI ASSISTANT - RAG QUESTION ANSWERING
+  // --------------------------------------------------
+
+  async function submitAssistantQuestion(question) {
+    const cleanedQuestion = question.trim();
+
+    if (cleanedQuestion.length < 3) {
+      setAssistantError("Please enter a valid question.");
+      return;
+    }
+
+    if (assistantLoading) return;
+
+    try {
+      setAssistantLoading(true);
+      setAssistantError("");
+
+      const result = await askPassportQuestion(cleanedQuestion);
+
+      setAssistantMessages((previous) => [
+        ...previous,
+        {
+          id: `${Date.now()}-${previous.length}`,
+          question: cleanedQuestion,
+          answer: result.answer,
+          sources: Array.isArray(result.sources)
+            ? result.sources
+            : [],
+        },
+      ]);
+
+      setAssistantQuestion("");
+    } catch (err) {
+      console.error("AI Assistant error:", err);
+
+      setAssistantError(
+        err.message || "Unable to get an answer. Please try again."
+      );
+    } finally {
+      setAssistantLoading(false);
+    }
+  }
+
+  async function handleAssistantSubmit(event) {
+    event.preventDefault();
+    await submitAssistantQuestion(assistantQuestion);
+  }
+
+  function handleSuggestedQuestion(question) {
+    setAssistantQuestion(question);
+    submitAssistantQuestion(question);
+  }
+
+  function clearAssistantConversation() {
+    if (assistantLoading) return;
+
+    setAssistantMessages([]);
+    setAssistantQuestion("");
+    setAssistantError("");
+  }
+
+  // --------------------------------------------------
+  // DASHBOARD STATISTICS
+  // --------------------------------------------------
+
   const totalApplications = applications.length;
 
   const completedApplications = applications.filter((item) =>
@@ -542,7 +643,10 @@ function App() {
     },
   ];
 
-  // Filter applications
+  // --------------------------------------------------
+  // FILTER APPLICATIONS
+  // --------------------------------------------------
+
   const filteredApplications = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
 
@@ -571,7 +675,10 @@ function App() {
     });
   }, [applications, searchTerm, statusFilter]);
 
-  // Filter documents
+  // --------------------------------------------------
+  // FILTER DOCUMENTS
+  // --------------------------------------------------
+
   const filteredDocuments = useMemo(() => {
     const term = documentSearch.trim().toLowerCase();
 
@@ -585,11 +692,16 @@ function App() {
     });
   }, [documents, documentSearch]);
 
+  // --------------------------------------------------
+  // RENDER
+  // --------------------------------------------------
+
   return (
     <div className="min-h-screen bg-[#F8F5EC] text-[#183D32]">
       <div className="flex min-h-screen">
 
-        {/* Sidebar */}
+        {/* SIDEBAR */}
+
         <aside
           className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-[#E7E3D8] bg-[#FFFCF5] px-5 py-6 transition-transform lg:static lg:translate-x-0 ${
             mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
@@ -665,9 +777,12 @@ function App() {
           </button>
         </aside>
 
-        {/* Main area */}
+        {/* MAIN CONTENT */}
+
         <main className="min-w-0 flex-1">
-          {/* Header */}
+
+          {/* HEADER */}
+
           <header className="sticky top-0 z-30 flex h-[76px] items-center justify-between border-b border-[#E7E3D8] bg-[#FFFCF5]/95 px-5 backdrop-blur md:px-9">
             <div className="flex items-center gap-3">
               <button
@@ -713,6 +828,9 @@ function App() {
           </header>
 
           <div className="mx-auto max-w-7xl px-5 py-8 md:px-9">
+
+            {/* GLOBAL MESSAGES */}
+
             {error && (
               <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                 <AlertCircle size={18} className="mt-0.5 shrink-0" />
@@ -727,7 +845,10 @@ function App() {
               </div>
             )}
 
-            {/* OVERVIEW */}
+            {/* ==========================================
+                OVERVIEW PAGE
+            ========================================== */}
+
             {activePage === "Overview" && (
               <>
                 <section className="mb-8">
@@ -855,23 +976,25 @@ function App() {
                     </h2>
 
                     <p className="mt-3 text-sm leading-6 text-[#D4E0D5]">
-                      Upload your documents and let NagrikAI help extract
-                      information, identify missing details and organize
-                      your records.
+                      Ask passport-related questions and receive guidance
+                      grounded in stored government information.
                     </p>
 
                     <button
-                      onClick={() => changePage("Documents")}
+                      onClick={() => changePage("AI Assistant")}
                       className="mt-6 flex w-full items-center justify-between rounded-xl bg-[#F8F5EC] px-4 py-3 text-sm font-semibold text-[#183D32] hover:bg-white"
                     >
-                      Open document vault <ArrowRight size={16} />
+                      Ask NagrikAI <ArrowRight size={16} />
                     </button>
                   </div>
                 </section>
               </>
             )}
 
-            {/* MY APPLICATIONS */}
+            {/* ==========================================
+                APPLICATIONS PAGE
+            ========================================== */}
+
             {activePage === "My Applications" && (
               <>
                 <section className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -1050,7 +1173,10 @@ function App() {
               </>
             )}
 
-            {/* DOCUMENT MANAGEMENT */}
+            {/* ==========================================
+                DOCUMENTS PAGE
+            ========================================== */}
+
             {activePage === "Documents" && (
               <>
                 <section className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -1294,15 +1420,402 @@ function App() {
               </>
             )}
 
-            {/* OTHER WORKSPACE SECTIONS */}
+            {/* ==========================================
+                AI ASSISTANT PAGE
+            ========================================== */}
+
+            {activePage === "AI Assistant" && (
+              <section className="mx-auto max-w-4xl">
+
+                {/* Assistant heading */}
+
+                <div className="mb-7">
+                  <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#879386]">
+                    <Sparkles size={15} />
+                    RETRIEVAL-AUGMENTED GENERATION
+                  </div>
+
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div>
+                      <h1 className="text-3xl font-semibold tracking-tight">
+                        NagrikAI Assistant
+                      </h1>
+
+                      <p className="mt-2 max-w-2xl text-sm leading-6 text-[#849083]">
+                        Ask questions about Indian passport documents and
+                        procedures. NagrikAI retrieves relevant government
+                        information and generates an answer with sources.
+                      </p>
+                    </div>
+
+                    {assistantMessages.length > 0 && (
+                      <button
+                        onClick={clearAssistantConversation}
+                        disabled={assistantLoading}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E7E3D8] bg-[#FFFCF5] px-4 py-2.5 text-xs font-semibold text-[#607466] hover:bg-[#F4F2EA] disabled:opacity-50"
+                      >
+                        <RefreshCw size={14} />
+                        Clear conversation
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Trust information */}
+
+                <div className="mb-6 grid gap-3 sm:grid-cols-3">
+                  <div className="flex items-center gap-3 rounded-xl border border-[#E9E5DA] bg-[#FFFCF5] p-4">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAF0E9] text-[#39735B]">
+                      <ShieldCheck size={19} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold">
+                        Verified sources
+                      </p>
+                      <p className="mt-1 text-[10px] text-[#929B90]">
+                        Trusted knowledge base
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 rounded-xl border border-[#E9E5DA] bg-[#FFFCF5] p-4">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAF0E9] text-[#39735B]">
+                      <BookOpen size={19} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold">
+                        RAG-powered answers
+                      </p>
+                      <p className="mt-1 text-[10px] text-[#929B90]">
+                        Semantic information retrieval
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 rounded-xl border border-[#E9E5DA] bg-[#FFFCF5] p-4">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EAF0E9] text-[#39735B]">
+                      <ShieldCheck size={19} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold">
+                        Cautious responses
+                      </p>
+                      <p className="mt-1 text-[10px] text-[#929B90]">
+                        Abstains when context is insufficient
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Conversation area */}
+
+                <div className="overflow-hidden rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] shadow-sm">
+
+                  {/* Conversation header */}
+
+                  <div className="flex items-center justify-between border-b border-[#EEEAE0] px-5 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#183D32] text-[#F8F5EC]">
+                        <Bot size={21} />
+                      </div>
+
+                      <div>
+                        <h2 className="text-sm font-semibold">
+                          NagrikAI
+                        </h2>
+
+                        <p className="mt-1 flex items-center gap-1.5 text-[10px] text-[#819083]">
+                          <span className="h-2 w-2 rounded-full bg-[#6C9A76]" />
+                          Passport assistance
+                        </p>
+                      </div>
+                    </div>
+
+                    <span className="rounded-full bg-[#EAF0E9] px-3 py-1.5 text-[10px] font-semibold text-[#39735B]">
+                      AI Assistant
+                    </span>
+                  </div>
+
+                  {/* Messages */}
+
+                  <div className="max-h-[560px] min-h-[300px] space-y-6 overflow-y-auto bg-[#FBFAF5] p-5 sm:p-7">
+
+                    {/* Welcome message */}
+
+                    {assistantMessages.length === 0 && (
+                      <div className="mx-auto max-w-xl py-8 text-center">
+                        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#EAF0E9] text-[#39735B]">
+                          <Bot size={32} />
+                        </div>
+
+                        <h3 className="mt-5 text-xl font-semibold">
+                          How can I help you?
+                        </h3>
+
+                        <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#849083]">
+                          Ask me a question about Indian passport documents.
+                          I will search the available verified knowledge
+                          and provide an answer with source references.
+                        </p>
+
+                        <div className="mt-7 text-left">
+                          <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.14em] text-[#929B90]">
+                            Suggested questions
+                          </p>
+
+                          <div className="space-y-2">
+                            {suggestedQuestions.map((question) => (
+                              <button
+                                key={question}
+                                onClick={() =>
+                                  handleSuggestedQuestion(question)
+                                }
+                                disabled={assistantLoading}
+                                className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#E9E5DA] bg-[#FFFCF5] px-4 py-3 text-left text-xs font-medium text-[#52675A] transition hover:border-[#A8B9A8] hover:bg-[#F2F5EE] disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <span>{question}</span>
+                                <ArrowRight
+                                  size={15}
+                                  className="shrink-0"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Conversation history */}
+
+                    {assistantMessages.map((message) => (
+                      <div key={message.id} className="space-y-4">
+
+                        {/* User question */}
+
+                        <div className="flex justify-end">
+                          <div className="max-w-[90%] rounded-2xl rounded-br-sm bg-[#183D32] px-4 py-3 text-sm leading-6 text-white sm:max-w-[80%]">
+                            {message.question}
+                          </div>
+                        </div>
+
+                        {/* AI answer */}
+
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
+                            <Bot size={19} />
+                          </div>
+
+                          <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-[#E9E5DA] bg-[#FFFCF5] p-4">
+                            <p className="mb-3 text-xs font-bold text-[#39735B]">
+                              NagrikAI
+                            </p>
+
+                            <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[#52675A]">
+                              {message.answer}
+                            </div>
+
+                            {/* Sources */}
+
+                            {message.sources.length > 0 && (
+                              <div className="mt-5 border-t border-[#EEEAE0] pt-4">
+                                <div className="mb-3 flex items-center gap-2">
+                                  <BookOpen
+                                    size={15}
+                                    className="text-[#39735B]"
+                                  />
+                                  <h4 className="text-xs font-bold text-[#52675A]">
+                                    Retrieved sources
+                                  </h4>
+                                </div>
+
+                                <div className="space-y-2">
+                                  {message.sources.map((source, index) => (
+                                    <div
+                                      key={`${source.url}-${index}`}
+                                      className="rounded-xl bg-[#F5F3EB] p-3"
+                                    >
+                                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-semibold text-[#52675A]">
+                                            {source.title}
+                                          </p>
+
+                                          <p className="mt-1 text-[10px] text-[#929B90]">
+                                            {source.authority}
+                                          </p>
+                                        </div>
+
+                                        <span className="w-fit rounded-full bg-[#E6EFE6] px-2.5 py-1 text-[10px] font-semibold text-[#39735B]">
+                                          Score:{" "}
+                                          {Number(
+                                            source.similarity_score
+                                          ).toFixed(2)}
+                                        </span>
+                                      </div>
+
+                                      {source.url &&
+                                        /^https?:\/\//i.test(source.url) && (
+                                          <a
+                                            href={source.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#39735B] hover:underline"
+                                          >
+                                            View official source
+                                            <ExternalLink size={12} />
+                                          </a>
+                                        )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {message.sources.length === 0 && (
+                              <div className="mt-4 rounded-xl border border-[#EEEAE0] bg-[#F5F3EB] p-3">
+                                <p className="text-xs leading-5 text-[#788579]">
+                                  No relevant verified source was retrieved
+                                  from the current knowledge base. Please
+                                  verify information through the appropriate
+                                  official government website.
+                                </p>
+                              </div>
+                            )}
+
+                            <div className="mt-4 border-t border-[#EEEAE0] pt-3">
+                              <p className="text-[10px] leading-5 text-[#929B90]">
+                                NagrikAI provides AI-generated guidance.
+                                Final document verification and decisions
+                                are made by the relevant government authority.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+
+                    {/* Loading indicator */}
+
+                    {assistantLoading && (
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
+                          <Bot size={19} />
+                        </div>
+
+                        <div className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] px-4 py-4">
+                          <div className="flex items-center gap-2 text-xs text-[#788579]">
+                            <RefreshCw
+                              size={14}
+                              className="animate-spin"
+                            />
+                            Searching government knowledge and generating
+                            your answer...
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div />
+                  </div>
+
+                  {/* Question input */}
+
+                  <div className="border-t border-[#EEEAE0] bg-[#FFFCF5] p-4 sm:p-5">
+
+                    {assistantError && (
+                      <div className="mb-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                        <AlertCircle
+                          size={15}
+                          className="mt-0.5 shrink-0"
+                        />
+                        <p>{assistantError}</p>
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={handleAssistantSubmit}
+                      className="flex items-end gap-3"
+                    >
+                      <div className="flex-1">
+                        <label
+                          htmlFor="assistant-question"
+                          className="mb-2 block text-[10px] font-bold uppercase tracking-[0.12em] text-[#929B90]"
+                        >
+                          Ask your question
+                        </label>
+
+                        <textarea
+                          id="assistant-question"
+                          value={assistantQuestion}
+                          onChange={(event) =>
+                            setAssistantQuestion(event.target.value)
+                          }
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === "Enter" &&
+                              !event.shiftKey
+                            ) {
+                              event.preventDefault();
+
+                              if (!assistantLoading) {
+                                submitAssistantQuestion(assistantQuestion);
+                              }
+                            }
+                          }}
+                          placeholder="Ask about Indian passport requirements..."
+                          rows={2}
+                          maxLength={1000}
+                          disabled={assistantLoading}
+                          className="w-full resize-none rounded-xl border border-[#E7E3D8] bg-white px-4 py-3 text-sm leading-6 text-[#183D32] outline-none transition placeholder:text-[#A2AA9E] focus:border-[#39735B] disabled:bg-[#F5F3EB]"
+                        />
+
+                        <p className="mt-1 text-right text-[10px] text-[#929B90]">
+                          {assistantQuestion.length}/1000 characters
+                        </p>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={
+                          assistantLoading ||
+                          assistantQuestion.trim().length < 3
+                        }
+                        className="mb-5 flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#183D32] text-white transition hover:bg-[#285643] disabled:cursor-not-allowed disabled:opacity-40"
+                        title="Send question"
+                        aria-label="Send question"
+                      >
+                        {assistantLoading ? (
+                          <RefreshCw
+                            size={19}
+                            className="animate-spin"
+                          />
+                        ) : (
+                          <Send size={19} />
+                        )}
+                      </button>
+                    </form>
+
+                    <p className="mt-2 text-[10px] leading-5 text-[#929B90]">
+                      NagrikAI currently answers using its available Indian
+                      passport knowledge base. It may not have information
+                      for every government service or situation.
+                    </p>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* ==========================================
+                OTHER WORKSPACE SECTIONS
+            ========================================== */}
+
             {activePage !== "Overview" &&
               activePage !== "My Applications" &&
-              activePage !== "Documents" && (
+              activePage !== "Documents" &&
+              activePage !== "AI Assistant" && (
                 <section className="rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-8">
                   <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#EAF0E9] text-[#39735B]">
-                    {activePage === "AI Assistant" ? (
-                      <Bot />
-                    ) : activePage === "Document Checklist" ? (
+                    {activePage === "Document Checklist" ? (
                       <ClipboardCheck />
                     ) : (
                       <Settings />
@@ -1313,8 +1826,8 @@ function App() {
 
                   <p className="mt-2 max-w-xl text-sm leading-6 text-[#849083]">
                     This section is the next part of the NagrikAI workspace.
-                    Your My Applications and Documents pages are connected
-                    to the live APIs.
+                    Your My Applications, Documents and AI Assistant pages
+                    are connected to the live APIs.
                   </p>
 
                   <button
@@ -1326,7 +1839,8 @@ function App() {
                 </section>
               )}
 
-            {/* Footer */}
+            {/* FOOTER */}
+
             <footer className="mt-9 flex flex-col justify-between gap-2 border-t border-[#E7E3D8] pt-5 text-[10px] text-[#929B90] sm:flex-row">
               <p>© 2026 NagrikAI. Your citizen services companion.</p>
 
@@ -1339,7 +1853,10 @@ function App() {
         </main>
       </div>
 
-      {/* DOCUMENT EDIT MODAL */}
+      {/* ==========================================
+          DOCUMENT EDIT MODAL
+      ========================================== */}
+
       {documentModalOpen && selectedDocument && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto bg-black/40 p-4">
           <div className="my-auto w-full max-w-2xl rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-6 shadow-2xl">
@@ -1504,6 +2021,7 @@ function App() {
             </form>
 
             {/* OCR extracted text */}
+
             <div className="mt-6 border-t border-[#E7E3D8] pt-5">
               <h3 className="text-sm font-semibold">
                 OCR extracted text
@@ -1518,7 +2036,10 @@ function App() {
         </div>
       )}
 
-      {/* CREATE / EDIT APPLICATION MODAL */}
+      {/* ==========================================
+          CREATE / EDIT APPLICATION MODAL
+      ========================================== */}
+
       {modalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/40 p-4">
           <div className="my-auto w-full max-w-xl rounded-2xl border border-[#E9E5DA] bg-[#FFFCF5] p-6 shadow-2xl md:p-8">

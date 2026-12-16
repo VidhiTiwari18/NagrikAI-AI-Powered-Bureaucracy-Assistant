@@ -45,11 +45,15 @@ from app.schemas.application_schema import (
     ApplicationResponse,
 )
 
-from app.schemas.passport_schema import PassportChecklistRequest
+from app.schemas.passport_schema import (
+    PassportChecklistRequest,
+    PassportQuestionRequest,
+)
 
 from app.services.extraction_service import extract_document_information
 from app.services.ocr_service import extract_text
 from app.services.passport_rules import build_passport_document_checklist
+from app.services.rag_service import ask_passport_question
 
 
 # --------------------------------------------------
@@ -238,6 +242,51 @@ def get_passport_checklist(
     )
 
     return checklist
+
+
+# --------------------------------------------------
+# PASSPORT RAG QUESTION-ANSWERING API
+# --------------------------------------------------
+
+@app.post(
+    "/passport/ask",
+    tags=["Passport"],
+)
+def passport_question_api(
+    request: PassportQuestionRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Answer passport-related questions using verified
+    government knowledge retrieved through RAG.
+    """
+
+    try:
+        result = ask_passport_question(
+            db=db,
+            question=request.question,
+        )
+
+        return result
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+    except Exception:
+        logger.exception(
+            "Passport question answering failed."
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Passport assistance is temporarily unavailable. "
+                "Please try again."
+            ),
+        )
 
 
 # --------------------------------------------------

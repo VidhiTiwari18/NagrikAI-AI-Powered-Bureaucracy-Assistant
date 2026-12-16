@@ -118,3 +118,21 @@ export function getPassportChecklist(checklistData) {
     body: JSON.stringify(checklistData),
   });
 }
+
+// ---------------- PASSPORT RAG QUESTION API ----------------
+
+export function askPassportQuestion(question) {
+  if (!question || !question.trim()) {
+    throw new Error("Please enter a question.");
+  }
+
+  return apiRequest("/passport/ask", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      question: question.trim(),
+    }),
+  });
+}
