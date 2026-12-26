@@ -157,6 +157,25 @@ def identify_knowledge_category(query: str):
     if any(term in query for term in address_terms):
         return "address"
 
+    document_checklist_terms = {
+        "what documents",
+        "which documents",
+        "documents required",
+        "required documents",
+        "documents needed",
+        "documents should i carry",
+        "papers required",
+        "papers needed",
+        "document checklist",
+        "passport checklist",
+        "document requirements",
+        "supporting documents",
+        "what all documents",
+    }
+
+    if any(term in query for term in document_checklist_terms):
+        return "document-checklist"
+
     application_terms = {
         "fresh passport",
         "fresh indian passport",
@@ -199,11 +218,9 @@ def identify_knowledge_category(query: str):
 
 def parse_embedding(embedding):
 
-    # SQLAlchemy JSON columns may already return Python lists.
     if isinstance(embedding, (list, tuple)):
         return [float(value) for value in embedding]
 
-    # Support JSON strings as well.
     if isinstance(embedding, str):
         parsed = json.loads(embedding)
 
@@ -286,21 +303,37 @@ def retrieve_relevant_chunks(
         .all()
     )
 
-    # Step 5: Filter by knowledge category.
+    # Step 5: Select the appropriate knowledge sources.
     category_source_terms = {
-        "address": "proof of present address",
-        "dob": "proof of date of birth",
-        "non-ecr": "non-ecr eligibility",
-        "application": "fresh application and reissue process",
+        "address": [
+            "proof of present address",
+        ],
+        "dob": [
+            "proof of date of birth",
+        ],
+        "non-ecr": [
+            "non-ecr eligibility",
+        ],
+        "document-checklist": [
+            "fresh passport documents for adults",
+        ],
+        "application": [
+            "fresh application and reissue process",
+            "fresh passport documents for adults",
+        ],
     }
 
-    source_term = category_source_terms.get(category)
+    source_terms = category_source_terms.get(category, [])
 
-    if source_term:
+    if source_terms:
+
         filtered_chunks = [
             (chunk, source)
             for chunk, source in knowledge_chunks
-            if source_term in source.title.lower()
+            if any(
+                term in source.title.lower()
+                for term in source_terms
+            )
         ]
 
         if filtered_chunks:
@@ -356,8 +389,7 @@ def retrieve_relevant_chunks(
 
     # Step 8: Apply similarity threshold.
     relevant_results = [
-        result
-        for result in results
+        result for result in results
         if result["similarity_score"] >= similarity_threshold
     ]
 
