@@ -20,6 +20,7 @@ CATEGORY_SIMILARITY_THRESHOLDS = {
     "dob": 0.62,
     "non-ecr": 0.62,
     "application": 0.62,
+    "document-checklist": 0.70,
 }
 
 
@@ -78,13 +79,68 @@ UNRELATED_KEYWORDS = {
 
 
 # --------------------------------------------------
+# UNSUPPORTED KNOWLEDGE TOPICS
+# --------------------------------------------------
+
+UNSUPPORTED_FEE_TERMS = {
+    "fee",
+    "fees",
+    "passport fee",
+    "passport fees",
+    "application fee",
+    "application fees",
+    "passport charges",
+    "passport cost",
+    "passport price",
+    "payment amount",
+    "how much does",
+    "how much is",
+    "how much for",
+    "what is the cost",
+    "what is the fee",
+    "what are the fees",
+    "tatkal charges",
+    "normal passport charges",
+}
+
+
+def is_unsupported_fee_question(query: str) -> bool:
+    """
+    Fee information is not currently covered by the
+    verified knowledge base.
+
+    Reject fee-specific questions instead of retrieving
+    unrelated passport application information.
+    """
+
+    query = normalize_query(query)
+
+    return any(
+        term in query
+        for term in UNSUPPORTED_FEE_TERMS
+    )
+
+
+# --------------------------------------------------
 # QUERY NORMALIZATION
 # --------------------------------------------------
 
 def normalize_query(query: str) -> str:
+
     query = query.lower().strip()
-    query = re.sub(r"[^a-z0-9\s-]", " ", query)
-    query = re.sub(r"\s+", " ", query)
+
+    query = re.sub(
+        r"[^a-z0-9\s-]",
+        " ",
+        query
+    )
+
+    query = re.sub(
+        r"\s+",
+        " ",
+        query
+    )
+
     return query
 
 
@@ -93,15 +149,25 @@ def normalize_query(query: str) -> str:
 # --------------------------------------------------
 
 def is_passport_related(query: str) -> bool:
+
     query = normalize_query(query)
 
-    if any(term in query for term in UNRELATED_KEYWORDS):
+    if any(
+        term in query
+        for term in UNRELATED_KEYWORDS
+    ):
         return False
 
-    if any(term in query for term in PASSPORT_KEYWORDS):
+    if any(
+        term in query
+        for term in PASSPORT_KEYWORDS
+    ):
         return True
 
-    if any(term in query for term in PASSPORT_INTENT_PHRASES):
+    if any(
+        term in query
+        for term in PASSPORT_INTENT_PHRASES
+    ):
         return True
 
     return False
@@ -173,7 +239,10 @@ def identify_knowledge_category(query: str):
         "what all documents",
     }
 
-    if any(term in query for term in document_checklist_terms):
+    if any(
+        term in query
+        for term in document_checklist_terms
+    ):
         return "document-checklist"
 
     application_terms = {
@@ -206,7 +275,10 @@ def identify_knowledge_category(query: str):
         "book appointment",
     }
 
-    if any(term in query for term in application_terms):
+    if any(
+        term in query
+        for term in application_terms
+    ):
         return "application"
 
     return None
@@ -219,15 +291,24 @@ def identify_knowledge_category(query: str):
 def parse_embedding(embedding):
 
     if isinstance(embedding, (list, tuple)):
-        return [float(value) for value in embedding]
+        return [
+            float(value)
+            for value in embedding
+        ]
 
     if isinstance(embedding, str):
+
         parsed = json.loads(embedding)
 
         if isinstance(parsed, list):
-            return [float(value) for value in parsed]
+            return [
+                float(value)
+                for value in parsed
+            ]
 
-    raise ValueError("Unsupported embedding format.")
+    raise ValueError(
+        "Unsupported embedding format."
+    )
 
 
 # --------------------------------------------------
@@ -237,10 +318,13 @@ def parse_embedding(embedding):
 def cosine_similarity(vector_a, vector_b):
 
     if len(vector_a) != len(vector_b):
-        raise ValueError("Embedding dimensions do not match.")
+        raise ValueError(
+            "Embedding dimensions do not match."
+        )
 
     dot_product = sum(
-        a * b for a, b in zip(vector_a, vector_b)
+        a * b
+        for a, b in zip(vector_a, vector_b)
     )
 
     magnitude_a = math.sqrt(
@@ -254,7 +338,9 @@ def cosine_similarity(vector_a, vector_b):
     if magnitude_a == 0 or magnitude_b == 0:
         return 0.0
 
-    return dot_product / (magnitude_a * magnitude_b)
+    return dot_product / (
+        magnitude_a * magnitude_b
+    )
 
 
 # --------------------------------------------------
@@ -273,57 +359,107 @@ def retrieve_relevant_chunks(
     if top_k <= 0:
         return []
 
-    # Step 1: Validate passport-related question.
+    # STEP 1: Validate passport-related question.
+
     if not is_passport_related(query):
-        print("DEBUG: Question rejected - outside passport scope.")
+
+        print(
+            "DEBUG: Question rejected - "
+            "outside passport scope."
+        )
+
         return []
 
-    # Step 2: Detect knowledge category.
+    # STEP 2: Reject unsupported fee questions.
+
+    if is_unsupported_fee_question(query):
+
+        print(
+            "DEBUG: Fee question rejected - "
+            "fee information is not present "
+            "in the verified knowledge base."
+        )
+
+        return []
+
+    # STEP 3: Detect knowledge category.
+
     category = identify_knowledge_category(query)
 
-    similarity_threshold = CATEGORY_SIMILARITY_THRESHOLDS.get(
-        category,
-        DEFAULT_SIMILARITY_THRESHOLD
+    similarity_threshold = (
+        CATEGORY_SIMILARITY_THRESHOLDS.get(
+            category,
+            DEFAULT_SIMILARITY_THRESHOLD
+        )
     )
 
-    print(f"\nDEBUG: Detected category: {category}")
-    print(f"DEBUG: Similarity threshold: {similarity_threshold}")
+    print(
+        f"\nDEBUG: Detected category: {category}"
+    )
 
-    # Step 3: Generate query embedding.
+    print(
+        f"DEBUG: Similarity threshold: "
+        f"{similarity_threshold}"
+    )
+
+    # STEP 4: Generate query embedding.
+
     query_embedding = generate_embedding(query)
 
-    # Step 4: Fetch verified knowledge chunks.
+    # STEP 5: Fetch verified knowledge chunks.
+
     knowledge_chunks = (
-        db.query(KnowledgeChunk, KnowledgeSource)
+        db.query(
+            KnowledgeChunk,
+            KnowledgeSource
+        )
         .join(
             KnowledgeSource,
-            KnowledgeChunk.source_id == KnowledgeSource.id
+            KnowledgeChunk.source_id
+            == KnowledgeSource.id
         )
-        .filter(KnowledgeSource.is_verified == 1)
+        .filter(
+            KnowledgeSource.is_verified == 1
+        )
         .all()
     )
 
-    # Step 5: Select the appropriate knowledge sources.
+    if not knowledge_chunks:
+
+        print(
+            "DEBUG: No verified knowledge chunks found."
+        )
+
+        return []
+
+    # STEP 6: Select appropriate knowledge sources.
+
     category_source_terms = {
         "address": [
             "proof of present address",
         ],
+
         "dob": [
             "proof of date of birth",
         ],
+
         "non-ecr": [
             "non-ecr eligibility",
         ],
+
         "document-checklist": [
             "fresh passport documents for adults",
         ],
+
         "application": [
             "fresh application and reissue process",
             "fresh passport documents for adults",
         ],
     }
 
-    source_terms = category_source_terms.get(category, [])
+    source_terms = category_source_terms.get(
+        category
+    )
 
     if source_terms:
 
@@ -336,21 +472,36 @@ def retrieve_relevant_chunks(
             )
         ]
 
-        if filtered_chunks:
-            knowledge_chunks = filtered_chunks
+        # Do not fall back to unrelated sources
+        # when a required category source is absent.
+
+        if not filtered_chunks:
+
+            print(
+                "DEBUG: No matching verified source "
+                f"found for category: {category}"
+            )
+
+            return []
+
+        knowledge_chunks = filtered_chunks
 
     print(
-        f"DEBUG: Knowledge chunks considered: "
+        "DEBUG: Knowledge chunks considered: "
         f"{len(knowledge_chunks)}"
     )
 
-    # Step 6: Calculate similarity scores.
+    # STEP 7: Calculate similarity scores.
+
     results = []
 
     for chunk, source in knowledge_chunks:
 
         try:
-            stored_embedding = parse_embedding(chunk.embedding)
+
+            stored_embedding = parse_embedding(
+                chunk.embedding
+            )
 
             score = cosine_similarity(
                 query_embedding,
@@ -360,37 +511,53 @@ def retrieve_relevant_chunks(
             results.append({
                 "chunk_id": chunk.id,
                 "content": chunk.content,
-                "similarity_score": round(score, 4),
+                "similarity_score": round(
+                    score,
+                    4
+                ),
                 "source_title": source.title,
                 "authority": source.authority,
                 "source_url": source.source_url,
             })
 
-        except (ValueError, TypeError, json.JSONDecodeError) as error:
+        except (
+            ValueError,
+            TypeError,
+            json.JSONDecodeError
+        ) as error:
+
             print(
-                f"DEBUG: Skipping invalid embedding "
+                "DEBUG: Skipping invalid embedding "
                 f"for chunk {chunk.id}: {error}"
             )
+
             continue
 
-    # Step 7: Sort by similarity.
+    # STEP 8: Sort by similarity.
+
     results.sort(
         key=lambda item: item["similarity_score"],
         reverse=True
     )
 
-    print("\nDEBUG - Raw similarity scores:")
+    print(
+        "\nDEBUG - Raw similarity scores:"
+    )
 
     for result in results[:5]:
+
         print(
             f"{result['source_title']} | "
             f"Score: {result['similarity_score']}"
         )
 
-    # Step 8: Apply similarity threshold.
+    # STEP 9: Apply similarity threshold.
+
     relevant_results = [
-        result for result in results
-        if result["similarity_score"] >= similarity_threshold
+        result
+        for result in results
+        if result["similarity_score"]
+        >= similarity_threshold
     ]
 
     print(
@@ -399,5 +566,6 @@ def retrieve_relevant_chunks(
         f"{len(relevant_results)}"
     )
 
-    # Step 9: Return top matching chunks.
+    # STEP 10: Return top matching chunks.
+
     return relevant_results[:top_k]
