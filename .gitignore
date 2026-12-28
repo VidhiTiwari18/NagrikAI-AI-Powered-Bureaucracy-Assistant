@@ -3,3 +3,13 @@ uploads/
 __pycache__/
 .env
 nagrikai.db
+venv/
+uploads/
+__pycache__/
+.env
+nagrikai.db
+
+
+.pytest_cache/
+*.bak
+*_backup*

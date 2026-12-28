@@ -141,8 +141,7 @@ def normalize_query(query: str) -> str:
         query
     )
 
-    return query
-
+    return query.strip()
 
 # --------------------------------------------------
 # PASSPORT QUESTION CHECK
