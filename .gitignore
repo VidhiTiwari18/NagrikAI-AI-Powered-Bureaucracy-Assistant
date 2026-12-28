@@ -13,3 +13,5 @@ nagrikai.db
 .pytest_cache/
 *.bak
 *_backup*
+
+gemini_manual_check.py
