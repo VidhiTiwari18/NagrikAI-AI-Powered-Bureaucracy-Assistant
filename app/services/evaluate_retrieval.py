@@ -2,7 +2,6 @@
 from app.database.database import SessionLocal
 from app.services.retrieval_service import retrieve_relevant_chunks
 
-
 TEST_CASES = [
     {
         "name": "Address Proof",

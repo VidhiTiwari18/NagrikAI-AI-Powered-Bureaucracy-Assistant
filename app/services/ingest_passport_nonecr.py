@@ -2,7 +2,6 @@
 from app.database.database import SessionLocal
 from app.services.knowledge_service import replace_knowledge_source
 
-
 SOURCE_CONTENT = """
 INDIAN PASSPORT - NON-ECR ELIGIBILITY AND SUPPORTING DOCUMENTS
 
@@ -261,6 +260,7 @@ def main():
 
     except Exception as error:
         print("Non-ECR knowledge update failed:", error)
+        raise
 
     finally:
         db.close()

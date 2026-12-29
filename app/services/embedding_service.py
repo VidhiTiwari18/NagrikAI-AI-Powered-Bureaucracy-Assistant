@@ -1,7 +1,6 @@
 
 from app.core.gemini_client import client
 
-
 EMBEDDING_MODEL = "gemini-embedding-001"
 
 

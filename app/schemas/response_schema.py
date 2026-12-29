@@ -1,14 +1,13 @@
 
 from datetime import datetime
-from typing import Dict, List
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class ValidationModel(BaseModel):
     is_complete: bool
-    missing_fields: List[str]
-    warnings: List[str]
+    missing_fields: list[str]
+    warnings: list[str]
 
 
 class DocumentResponse(BaseModel):
@@ -22,7 +21,7 @@ class DocumentResponse(BaseModel):
     document_type: str
     confidence: int
 
-    fields: Dict[str, str] = Field(
+    fields: dict[str, str] = Field(
         validation_alias="extracted_fields"
     )
 

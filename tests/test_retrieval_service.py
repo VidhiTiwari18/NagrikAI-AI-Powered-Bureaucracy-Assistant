@@ -1,20 +1,18 @@
 
-import pytest
-
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from app.services.retrieval_service import (
-    normalize_query,
-    is_passport_related,
-    is_unsupported_fee_question,
-    identify_knowledge_category,
-    parse_embedding,
-    cosine_similarity,
-)
+import pytest
 
 from app.services import retrieval_service as retrieval
-
+from app.services.retrieval_service import (
+    cosine_similarity,
+    identify_knowledge_category,
+    is_passport_related,
+    is_unsupported_fee_question,
+    normalize_query,
+    parse_embedding,
+)
 
 # ==================================================
 # QUERY NORMALIZATION TESTS

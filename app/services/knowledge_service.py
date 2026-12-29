@@ -1,7 +1,7 @@
 
 from sqlalchemy.orm import Session
 
-from app.database.models import KnowledgeSource, KnowledgeChunk
+from app.database.models import KnowledgeChunk, KnowledgeSource
 from app.services.embedding_service import generate_embedding
 
 

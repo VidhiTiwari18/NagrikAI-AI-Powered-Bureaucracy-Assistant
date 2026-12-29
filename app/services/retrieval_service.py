@@ -1,13 +1,12 @@
 
-import math
 import json
+import math
 import re
 
 from sqlalchemy.orm import Session
 
-from app.database.models import KnowledgeSource, KnowledgeChunk
+from app.database.models import KnowledgeChunk, KnowledgeSource
 from app.services.embedding_service import generate_embedding
-
 
 # --------------------------------------------------
 # CONFIGURATION
@@ -148,7 +147,6 @@ def normalize_query(query: str) -> str:
 # --------------------------------------------------
 
 def is_passport_related(query: str) -> bool:
-
     query = normalize_query(query)
 
     if any(
@@ -163,15 +161,10 @@ def is_passport_related(query: str) -> bool:
     ):
         return True
 
-    if any(
+    return any(
         term in query
         for term in PASSPORT_INTENT_PHRASES
-    ):
-        return True
-
-    return False
-
-
+    )
 # --------------------------------------------------
 # KNOWLEDGE CATEGORY DETECTION
 # --------------------------------------------------

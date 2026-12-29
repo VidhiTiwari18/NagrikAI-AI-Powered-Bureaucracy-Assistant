@@ -6,7 +6,6 @@ from app.services.retrieval_service import (
     retrieve_relevant_chunks,
 )
 
-
 GENERATION_MODEL = "gemini-3.5-flash-lite"
 
 

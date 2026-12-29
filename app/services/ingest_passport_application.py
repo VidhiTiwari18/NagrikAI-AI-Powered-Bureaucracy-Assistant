@@ -2,7 +2,6 @@
 from app.database.database import SessionLocal
 from app.services.knowledge_service import ingest_knowledge
 
-
 SOURCE_CONTENT = """
 INDIAN PASSPORT - FRESH APPLICATION AND REISSUE PROCESS
 
@@ -144,6 +143,7 @@ def main():
 
     except Exception as error:
         print("Knowledge ingestion failed:", error)
+        raise
 
     finally:
         db.close()

@@ -1,8 +1,8 @@
 
+import asyncio
 import logging
 import os
 import uuid
-
 from io import BytesIO
 from pathlib import Path
 
@@ -17,44 +17,36 @@ from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
+from app.crud.application_crud import (
+    create_application,
+    delete_application,
+    get_all_applications,
+    get_application_by_id,
+    update_application,
+)
 from app.crud.document_crud import (
+    delete_document,
     get_all_documents,
     get_document_by_id,
     update_document,
-    delete_document,
 )
-
-from app.crud.application_crud import (
-    create_application,
-    get_application_by_id,
-    get_all_applications,
-    update_application,
-    delete_application,
-)
-
-from app.database import models
 from app.database.database import Base, engine, get_db
 from app.database.models import Document
-
-from app.schemas.response_schema import DocumentResponse
-from app.schemas.update_schema import UpdateDocumentRequest
-
 from app.schemas.application_schema import (
     ApplicationCreate,
-    ApplicationUpdate,
     ApplicationResponse,
+    ApplicationUpdate,
 )
-
 from app.schemas.passport_schema import (
     PassportChecklistRequest,
     PassportQuestionRequest,
 )
-
+from app.schemas.response_schema import DocumentResponse
+from app.schemas.update_schema import UpdateDocumentRequest
 from app.services.extraction_service import extract_document_information
 from app.services.ocr_service import extract_text
 from app.services.passport_rules import build_passport_document_checklist
 from app.services.rag_service import ask_passport_question
-
 
 # --------------------------------------------------
 # APPLICATION CONFIGURATION
@@ -79,7 +71,8 @@ app.add_middleware(
 
 logger = logging.getLogger(__name__)
 
-Base.metadata.create_all(bind=engine)
+if os.getenv("NAGRIKAI_TESTING") != "1":
+    Base.metadata.create_all(bind=engine)
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
 
@@ -462,8 +455,10 @@ async def upload_document(
             unique_filename,
         )
 
-        with open(saved_file_path, "wb") as destination:
-            destination.write(content)
+        await asyncio.to_thread(
+            Path(saved_file_path).write_bytes,
+            content,
+        )
 
         # 5. Extract text using OCR.
 

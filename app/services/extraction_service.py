@@ -82,7 +82,7 @@ Return this JSON structure:
         result = json.loads(response_text)
 
         if not isinstance(result, dict):
-            raise ValueError("Expected a JSON object.")
+            raise TypeError("Expected a JSON object.")
 
         document_type = str(result.get("document_type", "")).strip()
 
@@ -104,10 +104,10 @@ Return this JSON structure:
         validation = result.get("validation", {})
 
         if not isinstance(fields, dict):
-            raise ValueError("Invalid fields structure.")
+            raise TypeError("Invalid fields structure.")
 
         if not isinstance(validation, dict):
-            raise ValueError("Invalid validation structure.")
+            raise TypeError("Invalid validation structure.")
 
         # Normalize confidence.
         try:

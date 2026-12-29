@@ -2,7 +2,6 @@
 from app.database.database import SessionLocal
 from app.services.rag_service import ask_passport_question
 
-
 TEST_CASES = [
     {
         "name": "Fresh Passport Application",
@@ -86,8 +85,8 @@ def evaluate_answer(answer, sources, test_case):
     ]
 
     keyword_score = (
-        len(keyword_matches) /
-        len(test_case["expected_keywords"])
+        len(keyword_matches)
+        / len(test_case["expected_keywords"])
     )
 
     source_check = (
@@ -137,7 +136,7 @@ def main():
             try:
                 result = ask_passport_question(
                     db,
-                    test_case["question"]
+                    test_case["question"],
                 )
 
                 answer = result.get("answer", "")
@@ -146,7 +145,7 @@ def main():
                 evaluation = evaluate_answer(
                     answer,
                     sources,
-                    test_case
+                    test_case,
                 )
 
                 print(
@@ -183,7 +182,7 @@ def main():
                 print("\nAnswer preview:")
                 print(answer[:400])
 
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001
                 print(f"ERROR: {error}")
                 print("RESULT: FAIL")
 
