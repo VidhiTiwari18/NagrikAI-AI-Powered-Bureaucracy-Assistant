@@ -1,17 +1,18 @@
+# Python environment and cache
 venv/
-uploads/
 __pycache__/
-.env
-nagrikai.db
-venv/
-uploads/
-__pycache__/
-.env
-nagrikai.db
-
-
 .pytest_cache/
+
+# Uploaded documents and local database
+uploads/
+nagrikai.db
+
+# Secrets
+.env
+
+# Backup files
 *.bak
 *_backup*
 
+# Manual experiment file
 gemini_manual_check.py
