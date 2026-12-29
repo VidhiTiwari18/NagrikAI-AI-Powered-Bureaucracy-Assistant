@@ -9,6 +9,11 @@ nagrikai.db
 
 # Secrets
 .env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
 
 # Backup files
 *.bak
