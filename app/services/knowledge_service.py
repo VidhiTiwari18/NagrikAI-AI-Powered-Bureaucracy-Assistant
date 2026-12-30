@@ -126,10 +126,12 @@ def replace_knowledge_source(
     is_verified: bool = True,
 ) -> dict:
     """
-    Safely update an existing knowledge source.
+    Safely create or update a knowledge source.
 
-    Generates all new embeddings before deleting old chunks.
-    Keeps the original source record and source ID.
+    Creates a new source if it does not exist.
+
+    For existing sources, generates all new embeddings
+    before deleting old chunks and preserves the source ID.
     """
 
     if not title.strip() or not authority.strip():
@@ -147,15 +149,22 @@ def replace_knowledge_source(
         .first()
     )
 
+    # Support fresh databases, including cloud deployments.
     if source is None:
-        raise ValueError("Knowledge source does not exist.")
+        return ingest_knowledge(
+            db=db,
+            title=title,
+            authority=authority,
+            source_url=source_url,
+            content=content,
+            is_verified=is_verified,
+        )
 
     chunks = split_into_chunks(content)
     new_embeddings = []
 
     try:
-        # First generate every embedding.
-        # Existing database chunks remain untouched during this step.
+        # Generate all embeddings before modifying existing chunks.
 
         for index, chunk_text in enumerate(chunks):
             print(
@@ -176,7 +185,7 @@ def replace_knowledge_source(
                 flush=True,
             )
 
-        # Only after all embeddings succeed do we modify the database.
+        # Modify the database only after all embeddings succeed.
 
         db.query(KnowledgeChunk).filter(
             KnowledgeChunk.source_id == source.id
