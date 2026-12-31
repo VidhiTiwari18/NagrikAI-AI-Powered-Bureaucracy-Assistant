@@ -1,4 +1,3 @@
-
 import asyncio
 import logging
 import os
@@ -48,6 +47,7 @@ from app.services.ocr_service import extract_text
 from app.services.passport_rules import build_passport_document_checklist
 from app.services.rag_service import ask_passport_question
 
+
 # --------------------------------------------------
 # APPLICATION CONFIGURATION
 # --------------------------------------------------
@@ -63,6 +63,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "https://nagrik-ai-ai-powered-bureaucracy-as.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
